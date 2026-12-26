@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Watch fund</title>
+<meta name="claude:search" content="A spending and savings tracker for a watch fund. £50 goes in every Tuesday by itself; type an amount you spend and it comes off. The money left sits in the middle of a salmon watch dial whose pointer counts the days to the next Tuesday, above a history and a week-by-week view. Also called a budget tracker, money log, savings pot or allowance tracker.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f2b69c" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#38221b" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23f2b69c' stroke='%231c1310' stroke-width='3'/%3E%3Cpath d='M16 8v8l5 4' fill='none' stroke='%231b3a8f' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-state="opening">
+
+<header class="ground">
+  <div class="wrap top">
+    <h1>Watch fund</h1>
+    <button type="button" class="quiet" id="open-settings" disabled>Settings</button>
+  </div>
+</header>
+
+<main>
+  <section class="ground hero" aria-label="The fund">
+    <div class="wrap">
+      <p class="status" id="status" role="status" hidden></p>
+      <div class="split">
+
+        <div class="watch">
+          <svg id="dial" viewBox="0 0 400 400" aria-hidden="true" focusable="false"></svg>
+          <div class="centre">
+            <span id="balance-label">Opening…</span>
+            <strong id="balance"></strong>
+            <span id="next"></span>
+          </div>
+        </div>
+
+        <form id="entry" novalidate autocomplete="off">
+          <div class="switch" role="radiogroup" aria-label="Money out or money in">
+            <label><input type="radio" name="kind" id="kind-spend" value="spend" checked><span>I spent</span></label>
+            <label><input type="radio" name="kind" id="kind-save" value="save"><span>I saved</span></label>
+          </div>
+          <div class="field">
+            <div class="label"><label for="amount">How much?</label><p class="hint" id="amount-hint"></p></div>
+            <div class="money"><span aria-hidden="true">£</span><input id="amount" type="text" inputmode="decimal" enterkeyhint="done" maxlength="14" placeholder="0.00" aria-describedby="amount-hint"></div>
+          </div>
+          <div class="two dated">
+            <div class="field">
+              <label for="note" id="note-label">What on?</label>
+              <input id="note" type="text" maxlength="60" list="past-notes" placeholder="Strap, crystal">
+              <datalist id="past-notes"></datalist>
+            </div>
+            <div class="field">
+              <label for="date">When?</label>
+              <input id="date" type="date" min="2000-01-01" aria-describedby="date-hint">
+            </div>
+          </div>
+          <p class="hint bad" id="date-hint" hidden></p>
+          <button type="submit" class="go" id="add" disabled>Take it off the fund</button>
+          <p class="hint" id="first-run" hidden>Already have money put by? <button type="button" class="link" id="set-opening">Add your starting amount</button></p>
+        </form>
+
+      </div>
+    </div>
+  </section>
+
+  <div class="wrap lower">
+    <section aria-labelledby="history-title">
+      <div class="heading">
+        <h2 id="history-title" tabindex="-1">History</h2>
+        <button type="button" class="link" id="copy" hidden>Copy for a spreadsheet</button>
+      </div>
+      <div class="tools" id="tools" hidden>
+        <label class="sr" for="find">Find a line</label>
+        <input id="find" type="search" placeholder="Find" autocomplete="off">
+        <label class="sr" for="only">Which lines to show</label>
+        <select id="only"><option value="all">Everything</option><option value="spend">Money spent</option><option value="in">Money in</option></select>
+      </div>
+      <p class="hint" id="found" role="status"></p>
+      <div id="lines"></div>
+      <button type="button" class="more" id="older" hidden>Show older lines</button>
+    </section>
+
+    <div class="aside">
+      <section aria-labelledby="weeks-title">
+        <h2 id="weeks-title">Week by week</h2>
+        <div id="weeks"></div>
+      </section>
+      <section aria-labelledby="target-title">
+        <div class="heading">
+          <h2 id="target-title">Saving for</h2>
+          <button type="button" class="link" id="set-target" disabled>Set a target</button>
+        </div>
+        <div id="target"></div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<footer class="wrap"><p id="place"></p></footer>
+
+<dialog id="edit" aria-labelledby="edit-title">
+  <form id="edit-form" novalidate autocomplete="off">
+    <h2 id="edit-title"></h2>
+    <p class="hint" id="edit-about"></p>
+    <div class="switch" id="edit-kinds" role="radiogroup" aria-label="Money out or money in">
+      <label><input type="radio" name="edit-kind" id="edit-spend" value="spend"><span>I spent</span></label>
+      <label><input type="radio" name="edit-kind" id="edit-save" value="save"><span>I saved</span></label>
+    </div>
+    <div class="field">
+      <label for="edit-amount">How much?</label>
+      <div class="money small"><span aria-hidden="true">£</span><input id="edit-amount" type="text" inputmode="decimal" maxlength="14" aria-describedby="edit-problem"></div>
+    </div>
+    <div class="two dated" id="edit-rest">
+      <div class="field"><label for="edit-note">What was it?</label><input id="edit-note" type="text" maxlength="60" list="past-notes"></div>
+      <div class="field"><label for="edit-date">When?</label><input id="edit-date" type="date" min="2000-01-01" aria-describedby="edit-problem"></div>
+    </div>
+    <p class="hint bad" id="edit-problem" role="alert"></p>
+    <div class="buttons">
+      <button type="submit" class="go">Save</button>
+      <button type="button" class="other" id="edit-usual" hidden></button>
+      <button type="button" class="other" id="edit-delete">Delete</button>
+      <button type="button" class="other" data-close="edit">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="settings" aria-labelledby="settings-title">
+  <form id="settings-form" novalidate autocomplete="off">
+    <h2 id="settings-title">Settings</h2>
+    <fieldset>
+      <legend>Money every week</legend>
+      <div class="two">
+        <div class="field"><label for="set-weekly">How much?</label><div class="money small"><span aria-hidden="true">£</span><input id="set-weekly" type="text" inputmode="decimal" maxlength="14" aria-describedby="weekly-hint settings-problem"></div></div>
+        <div class="field"><label for="set-day">Which day?</label><select id="set-day"></select></div>
+      </div>
+      <p class="hint" id="weekly-hint">A change starts with the next payment. Money that has already gone in stays as it was.</p>
+    </fieldset>
+    <fieldset>
+      <legend>Starting amount</legend>
+      <div class="field"><label for="set-opening-amount">Money you had before the first payment</label><div class="money small"><span aria-hidden="true">£</span><input id="set-opening-amount" type="text" inputmode="decimal" maxlength="14" placeholder="0.00" aria-describedby="settings-problem"></div></div>
+    </fieldset>
+    <fieldset>
+      <legend>Saving for</legend>
+      <div class="two">
+        <div class="field"><label for="set-name">Which watch?</label><input id="set-name" type="text" maxlength="60"></div>
+        <div class="field"><label for="set-price">Price</label><div class="money small"><span aria-hidden="true">£</span><input id="set-price" type="text" inputmode="decimal" maxlength="14" placeholder="0.00" aria-describedby="settings-problem"></div></div>
+      </div>
+    </fieldset>
+    <p class="hint bad" id="settings-problem" role="alert"></p>
+    <div class="buttons">
+      <button type="submit" class="go">Save</button>
+      <button type="button" class="other" data-close="settings">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" hidden><span id="toast-text"></span><button type="button" id="undo">Undo</button></div>
+<p class="sr" id="live" role="status"></p>
+
+<script src="js/fund.js"></script>
+<script src="js/store.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
