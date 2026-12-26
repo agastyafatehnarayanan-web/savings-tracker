@@ -12,7 +12,7 @@
     "August", "September", "October", "November", "December"];
   const MOST = 100000000; // £1,000,000: the most one line can hold
 
-  // What the fund does until Settings are changed: £50 every Tuesday.
+  // What a fund does until its Settings are changed: £50 every Tuesday.
   const DEFAULTS = {
     opening: 0,
     weekly: [{ from: "2026-12-26", amount: 5000, day: 2 }],
@@ -176,11 +176,18 @@
 
   /* ---------- checking saved data ---------- */
 
+  // "a. b." becomes "AB". Anything that is not 1 to 4 letters or numbers is "", never a guess.
+  function cleanInitials(text) {
+    const s = isText(text, 40).normalize("NFC").replace(/[\s.'\-]/g, "").toUpperCase();
+    return /^\p{L}[\p{L}\p{M}\p{N}]{0,3}$/u.test(s) ? s : "";
+  }
+
   // Saved figures can be old or half-written: keep what makes sense, use the defaults for the rest.
   const isPence = (n) => Number.isInteger(n) && n >= 0 && n <= MOST;
   const isText = (s, most) => (typeof s === "string" ? s.slice(0, most) : "");
 
-  function cleanSettings(raw) {
+  // since is the day someone first logged in, which is when their weekly money starts.
+  function cleanSettings(raw, since) {
     const s = raw && typeof raw === "object" ? raw : {};
     const t = s.target && typeof s.target === "object" ? s.target : {};
     const weekly = (Array.isArray(s.weekly) ? s.weekly : [])
@@ -189,7 +196,7 @@
       .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
     return {
       opening: isPence(s.opening) ? s.opening : DEFAULTS.opening,
-      weekly: weekly.length ? weekly : DEFAULTS.weekly.map((r) => ({ ...r })),
+      weekly: weekly.length ? weekly : DEFAULTS.weekly.map((r) => ({ ...r, from: isDate(since) ? since : r.from })),
       target: { name: isText(t.name, 60), price: isPence(t.price) ? t.price : 0 },
     };
   }
@@ -207,10 +214,41 @@
     };
   }
 
+  /* ---------- a copy to take somewhere else ---------- */
+
+  // Everything saved for one person, as text that can go through a message or a note.
+  function makeCopy({ initials, settings, entries }, now) {
+    const lines = Object.fromEntries(entries.map(({ id, ...line }) => [id, line]));
+    const bytes = new TextEncoder().encode(JSON.stringify({ initials, made: now, settings, lines }));
+    let code = "";
+    for (const byte of bytes) code += String.fromCharCode(byte);
+    return "Watch fund copy for " + initials + ", " + longDate(now) + ". Keep all of it, down to the last dot.\nWF:" + btoa(code) + ".";
+  }
+
+  // Reads one back, or says why it cannot: "none" (no copy in there) or "part" (some of it is missing).
+  function readCopy(text) {
+    const found = /WF:([^.]*)(\.?)/.exec(String(text));
+    if (!found) return { problem: "none" };
+    try {
+      if (!found[2]) throw new Error("no last dot");
+      const code = atob(found[1].replace(/[^A-Za-z0-9+/=]/g, "")); // messages can add spaces and new lines
+      const all = JSON.parse(new TextDecoder().decode(Uint8Array.from(code, (c) => c.charCodeAt(0))));
+      return {
+        initials: cleanInitials(all.initials),
+        made: isDate(all.made) ? all.made : null,
+        settings: cleanSettings(all.settings),
+        entries: Object.entries(all.lines).filter(([id]) => /^[A-Za-z0-9-]{1,40}$/.test(id))
+          .map(([id, line]) => cleanEntry(id, line)).filter(Boolean),
+      };
+    } catch {
+      return { problem: "part" };
+    }
+  }
+
   const Fund = {
     DAYS, DEFAULTS, today, isDate, weekday, daysBetween, shortDate, longDate, monthName,
     parseMoney, money, ruleOn, payments, nextPayment, changeWeekly,
-    ledger, totals, weeks, reach, cleanSettings, cleanEntry,
+    ledger, totals, weeks, reach, cleanInitials, cleanSettings, cleanEntry, makeCopy, readCopy,
   };
   if (typeof module === "object" && module.exports) module.exports = Fund;
   else root.Fund = Fund;

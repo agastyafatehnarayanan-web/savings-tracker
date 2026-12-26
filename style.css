@@ -1,32 +1,36 @@
 /* A salmon-dial watch. Salmon is the ground, heat-blued steel is money kept, copper is
    money spent. In the dark theme the dial goes dark and its markers take on lume. */
 :root {
-  color-scheme: light dark;
-  --ground: light-dark(#f2b69c, #38221b);
-  --shade: light-dark(#dc9678, #26160f);
-  --face: light-dark(#e9a184, #1c1210);
-  --glint: light-dark(rgb(255 255 255 / .5), rgb(255 255 255 / .09));
-  --disc: light-dark(#fbdccf, #2b1c17);
-  --ink: light-dark(#1c1310, #fbe9e0);
-  --soft: light-dark(#5a382b, #dfbaa9);
-  --blue: light-dark(#1b3a8f, #a9beff);
-  --blue-deep: light-dark(#122868, #7f9cf0);
-  --on-blue: light-dark(#ffffff, #0f1a3c);
-  --bar-spent: light-dark(#c25a34, #d4714a);
-  --bar-kept: light-dark(#2f55bf, #6888ea);
-  --red: light-dark(#a11220, #ffa39b);
-  --paper: light-dark(#ffffff, #170f0c);
-  --line: light-dark(#ecdcd4, #3d2b24);
-  --track: light-dark(#dfe5f5, #29304a);
-  --edge: light-dark(#8a5b47, #a98473);
-  --marker: light-dark(#ffffff, #e3f2d6);
-  --marker-dark: light-dark(#5d6167, #b5cba4);
-  --steel-1: light-dark(#fdfdfc, #a9acb0);
-  --steel-2: light-dark(#b9bcc0, #55585c);
-  --steel-3: light-dark(#7f8388, #2c2e31);
+  color-scheme: light;
+  --ground: #f2b69c; --shade: #dc9678; --face: #e9a184; --glint: rgb(255 255 255 / .5);
+  --disc: #fbdccf; --ink: #1c1310; --soft: #5a382b; --blue: #1b3a8f;
+  --blue-deep: #122868; --on-blue: #ffffff; --bar-spent: #c25a34; --bar-kept: #2f55bf;
+  --red: #a11220; --paper: #ffffff; --line: #ecdcd4; --track: #dfe5f5;
+  --edge: #8a5b47; --marker: #ffffff; --marker-dark: #5d6167; --steel-1: #fdfdfc;
+  --steel-2: #b9bcc0; --steel-3: #7f8388;
 }
-:root[data-theme="light"] { color-scheme: light; }
-:root[data-theme="dark"] { color-scheme: dark; }
+/* The dark colours are written twice: once for phones and computers set to dark, and once
+   for claude.ai, which says which theme it wants. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --ground: #38221b; --shade: #26160f; --face: #1c1210; --glint: rgb(255 255 255 / .09);
+    --disc: #2b1c17; --ink: #fbe9e0; --soft: #dfbaa9; --blue: #a9beff;
+    --blue-deep: #7f9cf0; --on-blue: #0f1a3c; --bar-spent: #d4714a; --bar-kept: #6888ea;
+    --red: #ffa39b; --paper: #170f0c; --line: #3d2b24; --track: #29304a;
+    --edge: #a98473; --marker: #e3f2d6; --marker-dark: #b5cba4; --steel-1: #a9acb0;
+    --steel-2: #55585c; --steel-3: #2c2e31;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #38221b; --shade: #26160f; --face: #1c1210; --glint: rgb(255 255 255 / .09);
+  --disc: #2b1c17; --ink: #fbe9e0; --soft: #dfbaa9; --blue: #a9beff;
+  --blue-deep: #7f9cf0; --on-blue: #0f1a3c; --bar-spent: #d4714a; --bar-kept: #6888ea;
+  --red: #ffa39b; --paper: #170f0c; --line: #3d2b24; --track: #29304a;
+  --edge: #a98473; --marker: #e3f2d6; --marker-dark: #b5cba4; --steel-1: #a9acb0;
+  --steel-2: #55585c; --steel-3: #2c2e31;
+}
 
 *, *::before, *::after { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
@@ -52,7 +56,7 @@ button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .55; }
 :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 
-input:not([type="radio"]), select {
+input:not([type="radio"]), select, textarea {
   width: 100%;
   height: 48px;
   padding: 0 12px;
@@ -60,10 +64,12 @@ input:not([type="radio"]), select {
   border-radius: 8px;
   background: var(--paper);
 }
-input::placeholder { color: var(--soft); opacity: .75; }
+input::placeholder, textarea::placeholder { color: var(--soft); opacity: .75; }
 input[aria-invalid="true"] { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); }
 input[type="date"] { -webkit-appearance: none; appearance: none; text-align: start; }
 input[type="date"]::-webkit-date-and-time-value { text-align: start; }
+
+textarea { height: auto; padding: 10px 12px; resize: vertical; font-size: 16px; overflow-wrap: anywhere; }
 
 .field { display: grid; gap: 4px; align-content: start; }
 .field label { font-weight: 500; }
@@ -90,17 +96,43 @@ input[type="date"]::-webkit-date-and-time-value { text-align: start; }
 
 .go { min-height: 54px; padding: 8px 20px; border: 0; border-radius: 8px; background: var(--blue); color: var(--on-blue); font-size: 19px; font-weight: 500; }
 .go:hover:not(:disabled) { background: var(--blue-deep); }
+.go.danger, .go.danger:hover:not(:disabled) { background: var(--red); color: var(--paper); }
 .quiet, .other, .more { min-height: 44px; padding: 6px 16px; border: 1px solid var(--edge); border-radius: 8px; background: none; font-weight: 500; }
 .link { min-height: 44px; padding: 0; border: 0; background: none; color: var(--blue); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; text-align: start; }
 
 /* ---------- the watch and the form ---------- */
 
+.tools-top { display: flex; align-items: center; gap: 10px; }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 16px 8px; }
 .hero { padding-block: 8px clamp(28px, 4vw, 52px); }
 .split { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: clamp(28px, 6vw, 84px); align-items: center; }
 .status { margin-bottom: 16px; padding: 12px 16px; border-radius: 8px; background: var(--ink); color: var(--paper); }
-#entry { display: grid; gap: 14px; }
+#entry, #login { display: grid; gap: 14px; }
 #first-run .link { min-height: 0; font-size: 15px; }
+[data-state="out"] { background: var(--ground); }
+
+/* someone's initials, in a ring like the one round the balance; three or four letters stretch it */
+.badge {
+  --size: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: var(--size);
+  height: var(--size);
+  padding: 0 calc(var(--size) * .13);
+  border: 2px solid var(--blue);
+  border-radius: calc(var(--size) / 2);
+  background: var(--disc);
+  color: var(--ink);
+  font-size: calc(var(--size) * .4);
+  font-weight: 600;
+  line-height: 1;
+}
+.badge.big { --size: 60px; }
+.badges { display: flex; flex-wrap: wrap; gap: 10px; }
+.saved-here { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.saved-here p { font-weight: 500; }
+input.initials { height: 68px; padding-inline: 16px; font-size: 34px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; }
 
 .watch { position: relative; width: 100%; max-width: 480px; margin-inline: auto; aspect-ratio: 1; container-type: inline-size; }
 .watch::before { /* the brushed dial, under the printing */
@@ -132,14 +164,14 @@ input[type="date"]::-webkit-date-and-time-value { text-align: start; }
 #dial .hand-far { fill: var(--blue-deep); }
 
 .centre { position: absolute; inset: 22%; display: grid; place-content: center; justify-items: center; text-align: center; line-height: 1.25; }
-.centre span { font-size: clamp(14px, 4.3cqi, 19px); color: var(--soft); font-weight: 500; text-wrap: balance; }
-#balance { font-size: min(15.5cqi, calc(88cqi / var(--len, 6))); font-weight: 600; line-height: 1.12; letter-spacing: -.01em; white-space: nowrap; }
+.centre span { font-size: 15px; font-size: clamp(14px, 4.3cqi, 19px); color: var(--soft); font-weight: 500; text-wrap: balance; }
+#balance { font-size: 48px; font-size: min(15.5cqi, calc(88cqi / var(--len, 6))); font-weight: 600; line-height: 1.12; letter-spacing: -.01em; white-space: nowrap; }
 #balance:empty { display: none; }
 .over #balance, .over #balance-label { color: var(--red); }
 
 /* ---------- history, weeks, target ---------- */
 
-.lower { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 40px clamp(32px, 6vw, 84px); padding-block: clamp(32px, 4vw, 52px); }
+.lower { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 40px clamp(32px, 6vw, 84px); padding-block: clamp(32px, 4vw, 52px) clamp(48px, 7vw, 80px); }
 .aside { display: grid; gap: 40px; align-content: start; }
 .heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; min-height: 44px; }
 .aside h2 { min-height: 44px; display: flex; align-items: center; overflow-wrap: anywhere; }
@@ -181,7 +213,15 @@ input[type="date"]::-webkit-date-and-time-value { text-align: start; }
 #target p + p { margin-top: 4px; }
 #target strong { font-weight: 600; }
 
-footer p { padding-block: 20px 36px; border-top: 1px solid var(--line); font-size: 15px; color: var(--soft); }
+/* ---------- memory ---------- */
+
+#memory { display: grid; gap: 14px; }
+#memory-title:focus { outline: none; }
+.me { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; }
+.me p { display: grid; justify-items: start; line-height: 1.3; }
+.me strong { font-weight: 600; }
+.me .link { min-height: 28px; font-size: 15px; }
+#open-forget { justify-self: start; }
 
 /* ---------- boxes ---------- */
 
@@ -192,10 +232,10 @@ fieldset { display: grid; gap: 8px; margin: 0; padding: 14px 0 0; border: 0; bor
 legend { float: inline-start; padding: 0; font-weight: 600; font-size: 19px; }
 fieldset > :not(legend) { clear: both; }
 .buttons { display: flex; flex-wrap: wrap; gap: 10px; }
-.buttons .go { flex: 1 0 100%; }
+dialog .buttons .go { flex: 1 0 100%; }
 .buttons .other { flex: 1 1 auto; min-height: 48px; }
 dialog .switch { background: var(--line); }
-dialog .bad:empty { display: none; }
+dialog p:empty { display: none; }
 
 .toast { position: fixed; z-index: 5; inset-inline: 12px; bottom: max(16px, env(safe-area-inset-bottom)); display: flex; align-items: center; justify-content: space-between; gap: 16px; width: fit-content; max-width: min(560px, calc(100vw - 24px)); min-height: 52px; margin-inline: auto; padding: 6px 8px 6px 18px; border-radius: 10px; background: var(--ink); color: var(--paper); box-shadow: 0 6px 24px rgb(0 0 0 / .28); }
 .toast span { padding-block: 6px; overflow-wrap: anywhere; }

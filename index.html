@@ -3,14 +3,20 @@
 <head>
 <meta charset="utf-8">
 <title>Watch fund</title>
-<meta name="claude:search" content="A spending and savings tracker for a watch fund. £50 goes in every Tuesday by itself; type an amount you spend and it comes off. The money left sits in the middle of a salmon watch dial whose pointer counts the days to the next Tuesday, above a history and a week-by-week view. Also called a budget tracker, money log, savings pot or allowance tracker.">
+<meta name="claude:search" content="A spending and savings tracker for a watch fund. Log in with your initials and it remembers your figures. £50 goes in every Tuesday by itself; type an amount you spend and it comes off. The money left sits in the middle of a salmon watch dial whose pointer counts the days to the next Tuesday, above a history and a week-by-week view. Also called a budget tracker, money log, savings pot or allowance tracker.">
+<meta name="description" content="Track what you spend and save towards a watch. £50 goes in every Tuesday by itself.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#f2b69c" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#38221b" media="(prefers-color-scheme: dark)">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23f2b69c' stroke='%231c1310' stroke-width='3'/%3E%3Cpath d='M16 8v8l5 4' fill='none' stroke='%231b3a8f' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Watch fund">
+<link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&amp;display=swap" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-state="opening">
@@ -18,7 +24,10 @@
 <header class="ground">
   <div class="wrap top">
     <h1>Watch fund</h1>
-    <button type="button" class="quiet" id="open-settings" disabled>Settings</button>
+    <div class="tools-top">
+      <button type="button" class="badge" id="badge" hidden></button>
+      <button type="button" class="quiet" id="open-settings" disabled>Settings</button>
+    </div>
   </div>
 </header>
 
@@ -59,14 +68,26 @@
           </div>
           <p class="hint bad" id="date-hint" hidden></p>
           <button type="submit" class="go" id="add" disabled>Take it off the fund</button>
-          <p class="hint" id="first-run" hidden>Already have money put by? <button type="button" class="link" id="set-opening">Add your starting amount</button></p>
+          <p class="hint" id="first-run" hidden>Already have money put by? <button type="button" class="link" id="set-opening">Add your starting amount</button><span id="first-paste"> or <button type="button" class="link" id="paste-first">paste figures from another phone</button></span></p>
+        </form>
+
+        <form id="login" novalidate autocomplete="off" hidden>
+          <h2>Log in</h2>
+          <div class="field">
+            <div class="label"><label for="initials">Your initials</label><p class="hint" id="initials-hint"></p></div>
+            <input class="initials" id="initials" type="text" maxlength="12" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="AB" aria-describedby="initials-hint">
+          </div>
+          <button type="submit" class="go" id="enter" disabled>Log in</button>
+          <div class="saved-here" id="known" hidden><p>Saved here</p><div class="badges" id="known-people"></div></div>
+          <p class="hint" id="login-about"></p>
+          <p class="hint" id="login-tip" hidden>Adding this to your home screen? Do that first, then log in from the icon.</p>
         </form>
 
       </div>
     </div>
   </section>
 
-  <div class="wrap lower">
+  <div class="wrap lower" id="lower">
     <section aria-labelledby="history-title">
       <div class="heading">
         <h2 id="history-title" tabindex="-1">History</h2>
@@ -95,11 +116,25 @@
         </div>
         <div id="target"></div>
       </section>
+      <section aria-labelledby="memory-title" id="memory">
+        <h2 id="memory-title" tabindex="-1">Memory</h2>
+        <div class="me">
+          <span class="badge big" id="me" aria-hidden="true"></span>
+          <p><strong id="me-name"></strong><button type="button" class="link" id="open-rename">Change initials</button></p>
+          <button type="button" class="other" id="log-out">Log out</button>
+        </div>
+        <p id="place"></p>
+        <div class="saved-here" id="others" hidden><p>Also saved here</p><div class="badges" id="other-people"></div></div>
+        <div class="buttons">
+          <button type="button" class="other" id="copy-figures">Copy my figures</button>
+          <button type="button" class="other" id="paste-figures">Paste figures</button>
+        </div>
+        <p class="hint" id="carry-tip"></p>
+        <button type="button" class="link" id="open-forget">Delete this fund</button>
+      </section>
     </div>
   </div>
 </main>
-
-<footer class="wrap"><p id="place"></p></footer>
 
 <dialog id="edit" aria-labelledby="edit-title">
   <form id="edit-form" novalidate autocomplete="off">
@@ -153,6 +188,47 @@
     <div class="buttons">
       <button type="submit" class="go">Save</button>
       <button type="button" class="other" data-close="settings">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="rename" aria-labelledby="rename-title">
+  <form id="rename-form" novalidate autocomplete="off">
+    <h2 id="rename-title">Change initials</h2>
+    <div class="field">
+      <label for="new-initials">New initials</label>
+      <input class="initials" id="new-initials" type="text" maxlength="12" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-describedby="rename-problem">
+    </div>
+    <p class="hint bad" id="rename-problem" role="alert"></p>
+    <div class="buttons">
+      <button type="submit" class="go">Save</button>
+      <button type="button" class="other" data-close="rename">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="carry" aria-labelledby="carry-title">
+  <form id="carry-form" novalidate autocomplete="off">
+    <h2 id="carry-title"></h2>
+    <p id="carry-about"></p>
+    <textarea id="carry-text" rows="5" spellcheck="false" aria-labelledby="carry-title" aria-describedby="carry-about carry-problem"></textarea>
+    <p id="carry-found" role="status"></p>
+    <p class="hint bad" id="carry-problem" role="alert"></p>
+    <div class="buttons">
+      <button type="submit" class="go" id="carry-use"></button>
+      <button type="button" class="other" id="carry-close" data-close="carry"></button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="forget" aria-labelledby="forget-title">
+  <form id="forget-form" novalidate>
+    <h2 id="forget-title"></h2>
+    <p id="forget-about"></p>
+    <p class="hint bad" id="forget-problem" role="alert"></p>
+    <div class="buttons">
+      <button type="submit" class="go danger" id="forget-yes"></button>
+      <button type="button" class="other" id="forget-no" data-close="forget">Cancel</button>
     </div>
   </form>
 </dialog>

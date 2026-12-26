@@ -130,6 +130,55 @@ test("it works out which Tuesday a watch is affordable", () => {
   assert.deepEqual(F.reach([{ from: "2026-12-26", amount: 0, day: 2 }], 0, 100, "2026-12-26"), { ready: false, date: null });
 });
 
+test("initials are tidied up, and nonsense is refused", () => {
+  const good = { "ab": "AB", " a. b. ": "AB", "A-B": "AB", "o'n": "ON", "jo2": "JO2", "wxyz": "WXYZ", "é ñ": "ÉÑ", "e\u0301": "É" };
+  for (const [typed, shown] of Object.entries(good)) assert.equal(F.cleanInitials(typed), shown, typed);
+  for (const typed of ["", " ", "...", "2AB", "ABCDE", "a@b", "a/b", "<b>", "🙂", null, undefined, {}]) assert.equal(F.cleanInitials(typed), "", String(typed));
+});
+
+test("someone new starts on the day they first log in", () => {
+  const since = (day) => F.cleanSettings(null, day);
+  assert.equal(balance("2027-03-01", [], since("2027-03-01")), 0); // a Monday
+  assert.equal(balance("2027-03-02", [], since("2027-03-01")), 5000);
+  assert.equal(balance("2027-03-02", [], since("2027-03-02")), 5000); // logging in on a payday counts
+  assert.equal(balance("2027-03-02", [], since("2027-03-03")), 0);
+  assert.equal(since("nonsense").weekly[0].from, "2026-12-26");
+  const own = { weekly: [{ from: "2027-01-01", amount: 700, day: 5 }] };
+  assert.equal(F.cleanSettings(own, "2027-03-01").weekly[0].from, "2027-01-01"); // their own settings win
+});
+
+test("a copy brings back exactly the same fund, even after going through a message", () => {
+  const settings = F.cleanSettings({ opening: 1234, weekly: [{ from: "2026-12-26", amount: 5000, day: 2 }, { from: "2027-01-06", amount: 2500, day: 5 }], target: { name: "Seiko “5” 時計", price: 32000 } });
+  const entries = [{ ...spend("l1", "2027-01-01", 1050, 7), note: "Dial £ 🙂 é" }, save("l2", "2027-01-02", 2000, 8), { id: "week-2027-01-05", kind: "week", date: "2027-01-05", amount: 0, note: "", at: 9 }];
+  const copy = F.makeCopy({ initials: "AB", settings, entries }, "2027-01-06");
+  const same = { initials: "AB", made: "2027-01-06", settings, entries };
+  assert.deepEqual(F.readCopy(copy), same);
+  assert.deepEqual(F.readCopy("From: me\n> " + copy.replace(/(.{60})/g, "$1\n> ") + "\n\nSent from my phone."), same);
+});
+
+test("a copy with something missing is refused, and so is anything else", () => {
+  const copy = F.makeCopy({ initials: "AB", settings: fresh(), entries: [spend("l1", "2027-01-01", 1050)] }, "2027-01-06");
+  const code = copy.indexOf("WF:") + 3;
+  for (let end = code; end < copy.length; end++) assert.deepEqual(F.readCopy(copy.slice(0, end)), { problem: "part" }, "cut at " + end);
+  assert.deepEqual(F.readCopy(copy.slice(0, code + 20) + copy.slice(code + 41)), { problem: "part" });
+  for (const text of ["", "hello", "£50.", copy.slice(0, code - 3)]) assert.deepEqual(F.readCopy(text), { problem: "none" }, text);
+});
+
+test("the home screen version keeps every file the page needs", () => {
+  const fs = require("node:fs");
+  const read = (file) => fs.readFileSync(__dirname + "/../" + file);
+  const page = String(read("index.html"));
+  const needed = [...page.matchAll(/<(?:script|link)[^>]* (?:src|href)="([^":]+)"/g)].map((m) => m[1]);
+  assert.ok(needed.includes("js/app.js") && needed.includes("style.css") && needed.includes("manifest.json"));
+  const kept = JSON.parse(/const FILES = (\[[^\]]*\])/.exec(String(read("sw.js")))[1]);
+  for (const file of needed) if (!file.endsWith(".svg")) assert.ok(kept.includes(file), file + " is not in sw.js"); // the svg is only for browser tabs
+  for (const file of kept) if (file !== "./") assert.ok(read(file).length > 0, file);
+  for (const { src, sizes } of JSON.parse(String(read("manifest.json"))).icons) {
+    const png = read(src);
+    assert.equal(png.readUInt32BE(16) + "x" + png.readUInt32BE(20), sizes, src);
+  }
+});
+
 test("damaged saved data is dropped, not trusted", () => {
   for (const bad of [null, 5, "x", [], { weekly: "x" }, { weekly: [{}] }, { weekly: [{ from: "2026-13-01", amount: 1, day: 2 }] }, { opening: -5 }, { opening: NaN }]) {
     assert.deepEqual(F.cleanSettings(bad), F.DEFAULTS);

@@ -1,4 +1,4 @@
-/* The page: draws the fund and handles typing, changing and undoing.
+/* The page: draws the fund and handles logging in, typing, changing and undoing.
  * The sums are in fund.js, and saving is in store.js. */
 (function () {
   "use strict";
@@ -7,16 +7,24 @@
   const $ = (id) => document.getElementById(id);
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const touch = matchMedia("(pointer: coarse)");
+  const onHomeScreen = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const apple = navigator.vendor.startsWith("Apple"); // Safari, and every browser on an iPhone
+  const iPhone = apple && navigator.maxTouchPoints > 1; // or an iPad
 
+  let who = null; // whoever is logged in: { initials, room, since }
+  let people = []; // the initials saved here
+  let older = false; // true while figures from before there were logins wait for someone to log in
   let settings = F.cleanSettings(null);
-  let saved = {}; // the lines exactly as saved, by id
+  let asSaved = { settings: null, lines: {} }; // the same figures exactly as saved, lines by id
   let entries = []; // the same lines, checked
   let store = null;
   let state = "opening";
   let busy = false;
+  let opened = false; // true once saved figures have arrived
   let dateEdited = false; // until a day is picked, "When?" means today, even if the page stays open for days
   let showing = 12; // history lines on the page
   let editing = null; // the line open in the edit box
+  let pasted = null; // the figures in the paste box, once they make sense
 
   const ready = () => state === "ready" && store !== null;
   const newId = () => "l" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -117,6 +125,81 @@
     return next.days === 1 ? sum + " goes in tomorrow" : sum + " goes in on " + name + ", in " + next.days + " days";
   }
 
+  /* ---------- logging in ---------- */
+
+  // Round badges with people's initials. Pressing one logs in as them.
+  function showBadges(box, list) {
+    if (box.dataset.shown === list.join()) return; // leaves them alone while one is being pressed
+    box.dataset.shown = list.join();
+    box.replaceChildren(...list.map((initials) => el("button", {
+      type: "button", class: "badge", "aria-label": "Log in as " + initials, text: initials, onclick: () => logIn(initials),
+    })));
+  }
+
+  function showLogin() {
+    const typed = F.cleanInitials($("initials").value);
+    const { amount, day } = F.DEFAULTS.weekly[0];
+    $("enter").disabled = !store || busy;
+    $("enter").textContent = !typed ? "Log in" : older || people.includes(typed) ? "Log in as " + typed : "Start a fund for " + typed;
+    $("known").hidden = !people.length;
+    showBadges($("known-people"), people);
+    $("login-about").textContent = (older ? "Your figures from before are still here. They carry on under the initials you log in with."
+      : "New here? Your own fund starts when you log in, and " + F.money(amount, { short: true }) + " goes in every " + F.DAYS[day] + ".")
+      + " Initials keep everyone's money apart, but they are not a password.";
+    $("login-tip").hidden = !(iPhone && !onHomeScreen && store && store.place === "browser");
+  }
+  function backToLogin() {
+    scrollTo(0, 0);
+    if (!touch.matches) $("initials").focus();
+  }
+
+  async function logIn(initials) {
+    if (!store || busy || !(ready() || state === "out")) return;
+    const problem = await saving(() => store.login(initials, F.today()));
+    if (problem) return who ? say(problem) : complain($("initials"), $("initials-hint"), problem);
+    $("initials").value = "";
+    scrollTo(0, 0);
+    if (touch.matches) document.activeElement.blur(); // puts the phone's keyboard away
+    else $("amount").focus();
+    $("live").textContent = "Logged in as " + initials + ".";
+  }
+
+  $("login").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const initials = F.cleanInitials($("initials").value);
+    if (initials) logIn(initials);
+    else complain($("initials"), $("initials-hint"), "1 to 4 letters, like AB");
+  });
+  $("initials").addEventListener("input", () => {
+    forgive($("initials"), $("initials-hint"));
+    showLogin();
+  });
+
+  // Someone else may be looking now, so nothing typed or shown for the last person stays.
+  function wipe() {
+    who = null;
+    opened = false;
+    settings = F.cleanSettings(null);
+    asSaved = { settings: null, lines: {} };
+    entries = [];
+    editing = pasted = null;
+    for (const box of document.querySelectorAll("dialog[open]")) box.close();
+    clearTimeout(hiding);
+    $("toast").hidden = true;
+    $("undo").onclick = null;
+    clearEntry();
+    forgive($("amount"), $("amount-hint"));
+    forgive($("date"), $("date-hint"));
+    $("kind-spend").checked = true;
+    for (const id of ["find", "carry-text"]) $(id).value = "";
+    $("only").value = "all";
+    showing = 12;
+    cancelAnimationFrame(ticking);
+    shownBalance = null;
+    document.querySelector(".watch").classList.remove("over");
+    for (const id of ["balance", "next", "lines", "weeks", "target", "past-notes"]) $(id).replaceChildren();
+  }
+
   /* ---------- the entry form ---------- */
 
   function showEntry(balance) {
@@ -150,7 +233,7 @@
     if (!input.getAttribute("aria-invalid")) return;
     input.removeAttribute("aria-invalid");
     hint.textContent = "";
-    if (hint.id === "amount-hint") hint.classList.remove("bad");
+    if (hint.id !== "date-hint") hint.classList.remove("bad");
   }
 
   function clearEntry() {
@@ -216,7 +299,7 @@
 
   // Saves a line, or takes it away when line is null. Resolves to a problem to show, or null.
   async function change(id, line, message) {
-    const before = saved[id] || null;
+    const before = asSaved.lines[id] || null;
     const put = (what) => saving(() => (what ? store.put(id, what) : store.remove(id)));
     const problem = await put(line);
     if (!problem) say(message, async () => say((await put(before)) || "Undone."));
@@ -493,8 +576,164 @@
   $("set-opening").addEventListener("click", () => openSettings("set-opening-amount"));
   $("set-target").addEventListener("click", () => openSettings("set-name"));
 
+  /* ---------- memory ---------- */
+
+  const PLACE = {
+    account: "Everything you add is saved by itself to your Claude account, so your phone and computer show the same figures. Only you can see them.",
+    home: "Everything you add is saved by itself in this home screen app. It is still here when you close it, and it opens with no internet too. Deleting the app can delete your figures.",
+    browser: "Everything you add is saved by itself in this browser. It is still here when you close the page, unless the browser's data is cleared.",
+    apple: "Everything you add is saved by itself in this browser. It is still here when you close the page, but the browser can clear it if you do not open the page for a week.",
+  };
+  const CARRY = {
+    account: "Using the home screen version too? Copy your figures here, then choose Paste figures over there.",
+    iPhone: "Want this on your home screen? Add it first, then log in from the new icon. On an iPhone that one keeps its own figures, so copy these and paste them there.",
+    phone: "Want this on your home screen? It opens with these same figures. Another phone or computer does not see them: copy them here and paste them there.",
+    other: "Another phone or computer does not see these figures. Copy them here and paste them there.",
+  };
+
+  // How long a fund's History is, with the weekly money and the starting amount counted too.
+  function linesText({ opening }, rows) {
+    const n = rows.length + (opening ? 1 : 0);
+    return n + (n === 1 ? " line" : " lines");
+  }
+
+  function showMemory() {
+    const { initials } = who;
+    const place = store ? store.place : "";
+    $("badge").textContent = $("me").textContent = initials;
+    $("badge").setAttribute("aria-label", "Logged in as " + initials + ". Go to Memory");
+    $("me-name").textContent = "Logged in as " + initials;
+    const rest = people.filter((p) => p !== initials);
+    $("others").hidden = !rest.length;
+    showBadges($("other-people"), rest);
+    $("place").textContent = PLACE[place !== "browser" ? place : onHomeScreen ? "home" : apple ? "apple" : place] || "";
+    $("carry-tip").textContent = CARRY[place === "account" ? place : onHomeScreen || !touch.matches ? "other" : iPhone ? "iPhone" : "phone"];
+    $("paste-figures").hidden = $("first-paste").hidden = !(store && store.replace);
+    for (const id of ["log-out", "open-rename", "paste-figures", "open-forget"]) $(id).disabled = !ready() || busy;
+  }
+
+  $("badge").addEventListener("click", () => {
+    $("memory").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth" });
+    $("memory-title").focus({ preventScroll: true });
+  });
+  $("log-out").addEventListener("click", async () => {
+    if (!ready() || busy) return;
+    const { initials } = who;
+    const problem = await saving(() => store.logout());
+    if (problem) return say(problem);
+    backToLogin();
+    $("live").textContent = initials + " is logged out.";
+  });
+
+  $("open-rename").addEventListener("click", () => {
+    if (!ready() || busy) return;
+    $("new-initials").value = who.initials;
+    clearProblem("rename");
+    $("rename").showModal();
+    $("new-initials").focus();
+    if (!touch.matches) $("new-initials").select();
+  });
+  $("rename-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    clearProblem("rename");
+    const initials = F.cleanInitials($("new-initials").value);
+    if (!initials) return complain($("new-initials"), $("rename-problem"), "Type 1 to 4 letters, like AB");
+    if (initials !== who.initials) {
+      if (people.includes(initials)) return complain($("new-initials"), $("rename-problem"), initials + " already has a fund here.");
+      const problem = await saving(() => store.rename(initials));
+      if (problem) return void ($("rename-problem").textContent = problem);
+      say("Your initials are now " + initials + ".");
+    }
+    $("rename").close();
+  });
+
+  // One box for both jobs: showing a copy the browser would not take, and pasting one in.
+  function openCarry(copy) {
+    $("carry-title").textContent = copy ? "Copy your figures" : "Paste figures";
+    $("carry-about").textContent = copy ? "This browser would not copy them for you. Select all of this and copy it."
+      : "On the other phone or browser, go to Memory and choose Copy my figures. Then paste them here.";
+    $("carry-text").value = copy || "";
+    $("carry-text").readOnly = Boolean(copy);
+    $("carry-use").hidden = Boolean(copy);
+    $("carry-close").textContent = copy ? "Done" : "Cancel";
+    readPasted();
+    $("carry").showModal();
+    $("carry-text").focus();
+    if (copy) $("carry-text").select();
+  }
+  function readPasted() {
+    const text = $("carry-text").value;
+    const copy = $("carry-text").readOnly || !text.trim() ? null : F.readCopy(text);
+    pasted = copy && !copy.problem ? copy : null;
+    $("carry-problem").textContent = !copy || pasted ? ""
+      : copy.problem === "part" ? "Part of that copy is missing. Copy it again, and paste all of it."
+        : "That is not a copy from here. Choose Copy my figures first, then paste it.";
+    $("carry-use").disabled = !pasted || busy;
+    $("carry-use").textContent = "Use these figures";
+    $("carry-found").textContent = "";
+    if (!pasted) return;
+    const there = F.ledger(pasted.settings, pasted.entries, F.today());
+    const here = book();
+    const replaces = asSaved.settings !== null || here.rows.length > 0;
+    $("carry-found").textContent = (pasted.initials || "Someone") + "'s figures" + (pasted.made ? " from " + F.longDate(pasted.made) : "") + ": "
+      + linesText(pasted.settings, there.rows) + ", " + F.money(there.balance) + " in the fund."
+      + (replaces ? " They take the place of what " + who.initials + " has here now: " + linesText(settings, here.rows) + ", " + F.money(here.balance) + "." : "");
+    if (replaces) $("carry-use").textContent = "Replace with these figures";
+  }
+
+  $("copy-figures").addEventListener("click", async () => {
+    const copy = F.makeCopy({ initials: who.initials, settings, entries }, F.today());
+    try {
+      await navigator.clipboard.writeText(copy);
+      say("Copied. Now open the other one, log in, and choose Paste figures.");
+    } catch {
+      openCarry(copy);
+    }
+  });
+  for (const id of ["paste-figures", "paste-first"]) {
+    $(id).addEventListener("click", () => { if (ready() && !busy) openCarry(null); });
+  }
+  $("carry-text").addEventListener("input", readPasted);
+  $("carry-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!pasted || busy) return;
+    const before = asSaved;
+    const next = { settings: pasted.settings, lines: Object.fromEntries(pasted.entries.map(({ id, ...line }) => [id, line])) };
+    const problem = await saving(() => store.replace(next));
+    if (problem) return void ($("carry-problem").textContent = problem);
+    $("carry").close();
+    scrollTo(0, 0);
+    say("The figures are in. " + F.money(book().balance) + " in the fund.", async () => say((await saving(() => store.replace(before))) || "Undone."));
+  });
+
+  $("open-forget").addEventListener("click", () => {
+    if (!ready() || busy) return;
+    $("forget-title").textContent = "Delete " + who.initials + "'s fund?";
+    const { rows, balance } = book();
+    $("forget-about").textContent = !rows.length && !settings.opening ? "There is nothing in it yet."
+      : linesText(settings, rows) + " and " + F.money(balance) + " go for good. If you might want them back, copy your figures first.";
+    $("forget-yes").textContent = "Delete it";
+    clearProblem("forget");
+    $("forget").showModal();
+    $("forget-no").focus();
+  });
+  $("forget-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    const { initials } = who;
+    $("forget-yes").textContent = "Deleting…";
+    const problem = await saving(() => store.forget());
+    if (problem) {
+      $("forget-yes").textContent = "Delete it";
+      return void ($("forget-problem").textContent = problem);
+    }
+    backToLogin();
+    say(initials + "'s fund is deleted.");
+  });
+
   for (const button of document.querySelectorAll("[data-close]")) button.addEventListener("click", () => $(button.dataset.close).close());
-  for (const id of ["edit", "settings"]) {
+  for (const id of ["edit", "settings", "rename", "carry", "forget"]) {
     // A press that starts and ends outside the box closes it.
     let outside = false;
     $(id).addEventListener("pointerdown", (e) => { outside = e.target === $(id); });
@@ -509,20 +748,21 @@
     unreachable: "Your saved figures cannot be reached from here. Reload the page, or open it on claude.ai while signed in.",
     blocked: "This browser is blocking saved data, so the page cannot keep your figures. Allow it for this site, then reload.",
   };
-  const PLACE = {
-    account: "Your figures are saved to your Claude account, so your phone and computer show the same thing. Only you can see them.",
-    browser: "Your figures are saved in this browser only. Another phone or computer will not show them, and clearing this browser's data clears them too.",
-  };
-  let opened = false; // true once saved figures have arrived
-
   function render() {
     const now = F.today();
     const { rows, balance } = book();
+    const out = state === "out";
     document.body.dataset.state = state;
     drawDial(now);
     $("status").hidden = !STATUS[state];
     $("status").textContent = STATUS[state] || "";
-    $("place").textContent = (store && PLACE[store.place]) || "";
+    $("login").hidden = !out;
+    $("entry").hidden = $("lower").hidden = $("open-settings").hidden = out;
+    $("badge").hidden = $("memory").hidden = !who;
+    if (out) {
+      $("balance-label").textContent = "Log in to see your fund";
+      return showLogin();
+    }
     $("open-settings").disabled = $("set-target").disabled = !ready();
     $("date").max = now;
     if (!dateEdited) $("date").value = now;
@@ -538,6 +778,7 @@
     showWeeks(rows, now);
     showTarget(balance, now);
     showPastNotes();
+    showMemory();
   }
 
   // Tuesday's money appears by itself, even if the page is left open overnight.
@@ -553,7 +794,7 @@
   function start(was) {
     if (was && was.amount !== undefined) { // put back what was typed before the page reloaded itself
       $(was.kind === "save" ? "kind-save" : "kind-spend").checked = true;
-      for (const id of ["amount", "note", "find"]) $(id).value = was[id] || "";
+      for (const id of ["amount", "note", "find", "initials"]) $(id).value = was[id] || "";
       if (was.date) {
         $("date").value = was.date;
         dateEdited = true;
@@ -561,16 +802,24 @@
     }
     render();
     window.Store.open({
+      onPeople(list, hasOlder) {
+        people = list;
+        older = hasOlder;
+        render();
+      },
       onData(all) {
+        if (who && who.room !== all.who.room) wipe();
+        who = all.who;
         opened = true;
-        settings = F.cleanSettings(all.settings);
-        saved = all.lines;
-        entries = Object.entries(saved).map(([id, line]) => F.cleanEntry(id, line)).filter(Boolean);
+        settings = F.cleanSettings(all.settings, who.since);
+        asSaved = { settings: all.settings, lines: all.lines };
+        entries = Object.entries(all.lines).map(([id, line]) => F.cleanEntry(id, line)).filter(Boolean);
         render();
       },
       onState(name) {
         if (state === name) return;
         state = name;
+        if (who && (name === "out" || name === "opening")) wipe();
         render();
       },
     }).then((found) => {
@@ -579,9 +828,15 @@
     });
   }
 
+  if (!window.claude) {
+    // On the home screen: open with no internet, and ask the phone not to clear the figures.
+    if ("serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
+    if (onHomeScreen && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  }
+
   const hot = window.claude && window.claude.hot;
   if (hot && hot.snapshot) {
-    hot.snapshot(() => ({ kind: kindOf("kind"), amount: $("amount").value, note: $("note").value, date: dateEdited ? $("date").value : "", find: $("find").value }));
+    hot.snapshot(() => ({ kind: kindOf("kind"), amount: $("amount").value, note: $("note").value, date: dateEdited ? $("date").value : "", find: $("find").value, initials: $("initials").value }));
   }
   if (hot && hot.ready) hot.ready(start);
   else start(hot && hot.data);
