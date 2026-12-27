@@ -18,8 +18,10 @@ The weekly amount, the day, your starting amount and the target are all in **Set
 
 ## Opening it
 
-It is online at **https://agastyafatehnarayanan-web.github.io/savings-tracker/**. Anything pushed
-to `main` shows up there a minute or two later.
+Its web address is **https://agastyafatehnarayanan-web.github.io/savings-tracker/**. It works once
+GitHub Pages is turned on: **Settings → Pages → Deploy from a branch → main → / (root) → Save**.
+On a free GitHub account the repository has to be public first. That shows people the code, never
+your figures. From then on, anything pushed to `main` shows up there a minute or two later.
 
 There is nothing to install or build, so `index.html` also opens straight from a folder.
 
