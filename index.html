@@ -79,6 +79,7 @@
           </div>
           <button type="submit" class="go" id="enter" disabled>Log in</button>
           <div class="saved-here" id="known" hidden><p>Saved here</p><div class="badges" id="known-people"></div></div>
+          <button type="button" class="link" id="login-code" hidden>I have a code from another device</button>
           <p class="hint" id="login-about"></p>
           <p class="hint" id="login-tip" hidden>Adding this to your home screen? Do that first, then log in from the icon.</p>
         </form>
@@ -125,6 +126,19 @@
         </div>
         <p id="place"></p>
         <div class="saved-here" id="others" hidden><p>Also saved here</p><div class="badges" id="other-people"></div></div>
+        <div class="devices" id="devices" hidden>
+          <h3>Your other devices</h3>
+          <p id="step"></p>
+          <p class="plate" id="plate"><span id="code" aria-hidden="true"></span><span class="sr" id="code-aloud"></span></p>
+          <p class="hint" id="code-about"></p>
+          <div class="buttons">
+            <button type="button" class="other" id="make-code">Make a code</button>
+            <button type="button" class="other" id="have-code">I have a code</button>
+            <button type="button" class="other" id="show-code">Show my code</button>
+            <button type="button" class="other" id="copy-code">Copy code</button>
+            <button type="button" class="other" id="open-stop">Turn off</button>
+          </div>
+        </div>
         <div class="buttons">
           <button type="button" class="other" id="copy-figures">Copy my figures</button>
           <button type="button" class="other" id="paste-figures">Paste figures</button>
@@ -221,6 +235,35 @@
   </form>
 </dialog>
 
+<dialog id="join" aria-labelledby="join-title">
+  <form id="join-form" novalidate autocomplete="off">
+    <h2 id="join-title"></h2>
+    <p id="join-about"></p>
+    <div class="field" id="join-field">
+      <label for="join-code">Your code</label>
+      <input class="initials" id="join-code" type="text" maxlength="300" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="12 letters" aria-describedby="join-about join-problem">
+    </div>
+    <p class="hint bad" id="join-problem" role="alert"></p>
+    <div class="buttons">
+      <button type="submit" class="go" id="join-go"></button>
+      <button type="button" class="other" id="join-only">Use only my code's</button>
+      <button type="button" class="other" data-close="join">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="stop" aria-labelledby="stop-title">
+  <form id="stop-form" novalidate>
+    <h2 id="stop-title">Turn the code off?</h2>
+    <p>It stops working everywhere. Your figures stay on each device that has them, but a change on one no longer shows on the others.</p>
+    <p class="hint bad" id="stop-problem" role="alert"></p>
+    <div class="buttons">
+      <button type="submit" class="go danger" id="stop-yes"></button>
+      <button type="button" class="other" id="stop-no" data-close="stop">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="forget" aria-labelledby="forget-title">
   <form id="forget-form" novalidate>
     <h2 id="forget-title"></h2>
@@ -228,6 +271,7 @@
     <p class="hint bad" id="forget-problem" role="alert"></p>
     <div class="buttons">
       <button type="submit" class="go danger" id="forget-yes"></button>
+      <button type="button" class="other" id="forget-here" hidden>Only take it off this device</button>
       <button type="button" class="other" id="forget-no" data-close="forget">Cancel</button>
     </div>
   </form>
@@ -237,6 +281,7 @@
 <p class="sr" id="live" role="status"></p>
 
 <script src="js/fund.js"></script>
+<script src="js/sync.js"></script>
 <script src="js/store.js"></script>
 <script src="js/app.js"></script>
 </body>

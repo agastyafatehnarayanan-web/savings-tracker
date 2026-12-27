@@ -129,6 +129,7 @@ textarea { height: auto; padding: 10px 12px; resize: vertical; font-size: 16px; 
   line-height: 1;
 }
 .badge.big { --size: 60px; }
+.badge.behind { border-style: dashed; } /* not up to date with the other devices */
 .badges { display: flex; flex-wrap: wrap; gap: 10px; }
 .saved-here { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .saved-here p { font-weight: 500; }
@@ -171,7 +172,7 @@ input.initials { height: 68px; padding-inline: 16px; font-size: 34px; font-weigh
 
 /* ---------- history, weeks, target ---------- */
 
-.lower { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 40px clamp(32px, 6vw, 84px); padding-block: clamp(32px, 4vw, 52px) clamp(48px, 7vw, 80px); }
+.lower { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 40px clamp(32px, 6vw, 84px); padding-block: clamp(32px, 4vw, 52px) 96px; }
 .aside { display: grid; gap: 40px; align-content: start; }
 .heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; min-height: 44px; }
 .aside h2 { min-height: 44px; display: flex; align-items: center; overflow-wrap: anywhere; }
@@ -222,6 +223,11 @@ input.initials { height: 68px; padding-inline: 16px; font-size: 34px; font-weigh
 .me strong { font-weight: 600; }
 .me .link { min-height: 28px; font-size: 15px; }
 #open-forget { justify-self: start; }
+.devices { display: grid; gap: 12px; padding-block: 14px 18px; border-block: 1px solid var(--line); }
+.devices h3 { font-size: 19px; font-weight: 600; line-height: 1.2; }
+.plate { padding: 12px 8px; border: 2px solid var(--blue); border-radius: 8px; background: var(--disc); text-align: center; font-size: clamp(17px, 6.2vw, 26px); font-weight: 600; letter-spacing: .08em; }
+#code { -webkit-user-select: all; user-select: all; }
+#join-code { height: 56px; font-size: clamp(17px, 5.5vw, 22px); letter-spacing: .04em; }
 
 /* ---------- boxes ---------- */
 

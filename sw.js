@@ -6,7 +6,7 @@
 "use strict";
 
 const COPY = "watch-fund";
-const FILES = ["./", "style.css", "js/fund.js", "js/store.js", "js/app.js", "manifest.json", "icons/icon-180.png", "icons/icon-192.png"];
+const FILES = ["./", "style.css", "js/fund.js", "js/sync.js", "js/store.js", "js/app.js", "manifest.json", "icons/icon.svg", "icons/icon-180.png", "icons/icon-192.png"];
 const PATIENCE = 3000; // how long to wait for a slow connection before using the copy
 let useCopyUntil = 0; // once one file is late, the rest of that page comes from the copy too
 

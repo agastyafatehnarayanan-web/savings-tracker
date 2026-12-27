@@ -5,17 +5,23 @@
  *
  * On claude.ai the page has its own small database. Everything sits in a part of it that
  * only the signed-in person can read, and follows them from phone to computer. Anywhere
- * else (GitHub Pages, the home screen, or the file opened from disk) it stays in this browser.
+ * else (GitHub Pages, the home screen, or the file opened from disk) it stays in this browser,
+ * and a fund with a code is also kept the same on that person's other devices. See sync.js.
  *
- * Store.open({ onPeople, onData, onState }) picks the right one and resolves to
- *   { place, login(initials, today), logout(), rename(initials), forget(),
+ * Store.open({ onPeople, onData, onState, onStep }) picks the right one and resolves to
+ *   { place, login(initials, today), logout(), rename(initials), forget(everywhere),
  *     put(id, line), remove(id), saveSettings(settings), replace({ settings, lines }) },
- * or null if neither works. There is no replace on claude.ai.
+ * or null if neither works. There is no replace on claude.ai. Where codes work there are also
+ *   { share(), look(code), join(found, together), unshare() }.
  *
  * onPeople(list, older) gives the initials saved here. older is true while there are figures
  *   from before there were logins: the first person to log in carries them on.
  * onData({ who, settings, lines }) runs on every change, made here or somewhere else.
- * onState(name) is one of: opening, slow, out, ready, lost, unreachable, blocked. */
+ *   who.code is there once the fund has a code.
+ * onState(name) is one of: opening, slow, out, ready, lost, unreachable, blocked.
+ * onStep(name, initials) says how a fund with a code is keeping up with the other devices:
+ *   checking, sending, same, offline, full, refused, or "" with no code. It is off or gone when
+ *   another device has turned the code off, or deleted the fund. */
 (function (root) {
   "use strict";
 
@@ -33,8 +39,12 @@
 
   /* ---------- this browser ---------- */
 
-  function browserStore({ onPeople, onData, onState }) {
+  function browserStore({ onPeople, onData, onState, onStep = () => {} }) {
+    const { Fund, Sync } = root;
     const PEOPLE = KEY + "-people";
+    const online = Sync ? Sync.online() : null;
+    const under = new Map(); // exchanges under way, by code: true once there is something newer to send
+    let closing = ""; // the code being turned off here
     let who = null;
 
     function load(key) {
@@ -52,29 +62,133 @@
       const kept = load(PEOPLE);
       return { list: Array.isArray(kept.list) ? kept.list.filter(isPerson) : [], last: kept.last };
     }
-    function figures() {
-      const kept = load(KEY + who.room);
-      return { who, settings: kept.settings || null, lines: kept.lines || {} };
+    // marks are the times each part last changed. Only a fund with a code has them.
+    function figures(person) {
+      const kept = load(KEY + person.room);
+      return { who: person, settings: kept.settings || null, lines: kept.lines || {}, marks: kept.marks || {} };
+    }
+    function keep({ who: person, settings, lines, marks }) {
+      save(KEY + person.room, person.code ? { settings, lines, marks } : { settings, lines });
     }
     const hasOlder = (list) => !list.length && localStorage.getItem(KEY) !== null;
 
     function enter(person, list) {
+      const code = who && who.code;
       who = person;
       onPeople(names(list), false);
-      onData(figures());
+      onData(figures(who));
       onState("ready");
+      if (!person.code) return onStep("");
+      if (person.code === code) return;
+      onStep("checking");
+      exchange(person.code, true);
     }
     function leave(list) {
       who = null;
       onPeople(names(list), hasOlder(list));
       onState("out");
+      onStep("");
     }
+
+    // The usual settings stand in for ones never saved, so that they do not count as a change.
+    const partsOf = (all) => Sync.toParts({ ...all, settings: Fund.cleanSettings(all.settings, all.who.since) });
     // Reads again before every change, so two open tabs do not undo each other.
     async function change(edit) {
-      const all = figures();
+      const all = figures(who);
+      const { code } = who;
+      const before = code && partsOf(all);
       edit(all);
-      save(KEY + who.room, { settings: all.settings, lines: all.lines });
+      if (code) all.marks = Sync.mark(all.marks, before, partsOf(all));
+      keep(all);
       onData(all);
+      if (code) exchange(code);
+    }
+
+    /* The same fund on other devices. Everything is saved here first, so the page never waits
+     * for the internet. Then this fund and its box are brought together: straight after a change
+     * here, and now and then to pick up changes from elsewhere. */
+    async function exchange(code, look) {
+      if (!online || code === closing) return;
+      if (under.has(code)) {
+        if (!look) under.set(code, true);
+        return;
+      }
+      const tell = (name) => { if (who && who.code === code) onStep(name); };
+      under.set(code, false);
+      if (!look) tell("sending");
+      const mine = () => {
+        const owner = people().list.find((p) => p.code === code);
+        if (!owner) throw { code: "none" }; // taken off this device while the box was being read
+        return Sync.toParts(figures(owner));
+      };
+      try {
+        take(code, await online.meet(code, mine, look));
+        tell("same");
+      } catch (e) {
+        tell(["offline", "full"].includes(e.code) ? e.code : "refused");
+      }
+      const again = under.get(code);
+      under.delete(code);
+      if (again) exchange(code);
+    }
+
+    // Saves what a box and this device have between them.
+    function take(code, { parts, over }) {
+      const { list, last } = people();
+      const person = list.find((p) => p.code === code);
+      if (!person || code === closing) return;
+      if (over) {
+        if (over === "gone") dropFund(person);
+        else dropCode(person);
+        return onStep(over, person.initials);
+      }
+      const here = Sync.toParts(figures(person));
+      const next = Sync.fromParts(Sync.merge(parts, here)); // something may have changed here meanwhile
+      let initials = Fund.cleanInitials(next.initials);
+      if (!initials || list.some((p) => p !== person && p.initials === initials)) {
+        initials = person.initials; // someone else here has the new ones
+        next.marks["/initials"] = here["/initials"][0];
+      }
+      const all = { ...next, who: { ...person, initials, since: next.since } };
+      if (Sync.same(Sync.toParts(all), here)) return;
+      keep(all);
+      const updated = list.map((p) => (p === person ? all.who : p));
+      save(PEOPLE, { list: updated, last });
+      if (!who || who.room !== person.room) return;
+      who = all.who;
+      onPeople(names(updated), false);
+      onData(all);
+    }
+
+    // Takes the code off a fund. The figures stay.
+    function dropCode({ room }) {
+      const { list, last } = people();
+      const plain = { ...list.find((p) => p.room === room) };
+      delete plain.code;
+      save(PEOPLE, { list: list.map((p) => (p.room === room ? plain : p)), last });
+      keep(figures(plain));
+      if (!who || who.room !== room) return;
+      who = plain;
+      onData(figures(who));
+      onStep("");
+    }
+    function dropFund({ room }) {
+      const { list, last } = people();
+      const rest = list.filter((p) => p.room !== room);
+      localStorage.removeItem(KEY + room);
+      save(PEOPLE, { list: rest, last: last === room ? null : last });
+      if (who && who.room === room) leave(rest);
+    }
+
+    // Empties the box, and the other devices see why the next time they look.
+    async function close(code, over) {
+      closing = code;
+      try {
+        await online.finish(code, over);
+      } catch (e) {
+        closing = "";
+        throw e;
+      }
     }
 
     let first;
@@ -97,7 +211,7 @@
       else leave(list);
     });
 
-    return {
+    const store = {
       place: "browser",
       async login(initials, today) {
         const { list } = people();
@@ -118,19 +232,84 @@
         const renamed = { ...who, initials };
         const list = people().list.map((p) => (p.room === who.room ? renamed : p));
         save(PEOPLE, { list, last: who.room });
-        enter(renamed, list);
+        onPeople(names(list), false);
+        await change((all) => { all.who = who = renamed; });
       },
-      async forget() {
-        const list = people().list.filter((p) => p.room !== who.room);
-        localStorage.removeItem(KEY + who.room);
-        save(PEOPLE, { list, last: null });
-        leave(list);
+      async forget(everywhere) {
+        const person = who;
+        if (everywhere) await close(person.code, "gone");
+        dropFund(person);
       },
       put: (id, line) => change((all) => { all.lines[id] = line; }),
       remove: (id) => change((all) => { delete all.lines[id]; }),
       saveSettings: (settings) => change((all) => { all.settings = settings; }),
       replace: ({ settings, lines }) => change((all) => { Object.assign(all, { settings, lines }); }),
     };
+    if (!online) return store;
+
+    const wake = () => { if (who && who.code && !document.hidden) exchange(who.code, true); };
+    setInterval(wake, 30000);
+    document.addEventListener("visibilitychange", wake);
+    for (const name of ["focus", "online"]) addEventListener(name, wake);
+
+    // Whoever has these initials here already.
+    const namesake = (list, initials) => list.find((p) => p.initials === initials) || (hasOlder(list) ? { initials, room: "" } : null);
+
+    return Object.assign(store, {
+      // Puts the fund in a box of its own and gives it a code.
+      async share() {
+        const { room } = who;
+        const sent = Sync.toParts(figures(who));
+        let code = Sync.newCode();
+        while (!(await online.start(code, sent))) code = Sync.newCode();
+        const { list, last } = people();
+        const person = { ...list.find((p) => p.room === room), code };
+        const all = figures(person);
+        keep({ ...all, marks: Sync.mark({}, sent, Sync.toParts(all)) }); // in case another tab changed something meanwhile
+        save(PEOPLE, { list: list.map((p) => (p.room === room ? person : p)), last });
+        who = person;
+        onData(figures(who));
+        exchange(code);
+      },
+      // What a code opens. here is the fund that person already has on this device, if any.
+      async look(code) {
+        const { initials, since, settings, lines, marks } = Sync.fromParts(await online.look(code));
+        const { list } = people();
+        const found = { who: { initials: Fund.cleanInitials(initials), since, code }, settings, lines, marks };
+        if (!found.who.initials) throw { code: "refused" };
+        const here = list.some((p) => p.code === code) ? null : namesake(list, found.who.initials);
+        return { ...found, here: here && figures(here) };
+      },
+      // Opens what look found. The fund with those initials here makes way for it, or with
+      // together, everything the code's fund does not have is added to it.
+      async join(found, together) {
+        const { list } = people();
+        let person = list.find((p) => p.code === found.who.code);
+        if (!person) {
+          const { initials, since } = found.who;
+          const here = namesake(list, initials);
+          person = { ...(here || newPerson(list, initials, since, false)), ...found.who };
+          const all = { ...found, who: person };
+          if (here && together) {
+            const [ours, theirs] = [figures(here), found].map(({ settings }) => Fund.cleanSettings(settings, since));
+            all.lines = { ...figures(here).lines, ...found.lines };
+            all.settings = { ...theirs, opening: theirs.opening || ours.opening, target: theirs.target.price || theirs.target.name ? theirs.target : ours.target };
+            all.marks = Sync.mark(found.marks, partsOf({ ...found, who: person }), partsOf(all));
+          }
+          keep(all);
+          if (list.includes(here)) list[list.indexOf(here)] = person;
+          else list.push(person);
+        }
+        save(PEOPLE, { list, last: person.room });
+        enter(person, list);
+      },
+      // Turns the code off. The figures stay on every device that has them.
+      async unshare() {
+        const person = who;
+        await close(person.code, "off");
+        dropCode(person);
+      },
+    });
   }
 
   /* ---------- claude.ai ---------- */

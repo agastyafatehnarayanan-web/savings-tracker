@@ -1,17 +1,19 @@
 /* The page: draws the fund and handles logging in, typing, changing and undoing.
- * The sums are in fund.js, and saving is in store.js. */
+ * The sums are in fund.js, saving is in store.js, and codes are in sync.js. */
 (function () {
   "use strict";
 
   const F = window.Fund;
-  const $ = (id) => document.getElementById(id);
+  // A browser can hold on to an older page for a few minutes after the site changes. Anything that
+  // page does not have yet gets a stand-in here, so the rest of it still works.
+  const $ = (id) => document.getElementById(id) || document.createElement("i");
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const touch = matchMedia("(pointer: coarse)");
   const onHomeScreen = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
   const apple = navigator.vendor.startsWith("Apple"); // Safari, and every browser on an iPhone
   const iPhone = apple && navigator.maxTouchPoints > 1; // or an iPad
 
-  let who = null; // whoever is logged in: { initials, room, since }
+  let who = null; // whoever is logged in: { initials, room, since, code }
   let people = []; // the initials saved here
   let older = false; // true while figures from before there were logins wait for someone to log in
   let settings = F.cleanSettings(null);
@@ -25,12 +27,19 @@
   let showing = 12; // history lines on the page
   let editing = null; // the line open in the edit box
   let pasted = null; // the figures in the paste box, once they make sense
+  let inStep = ""; // how a fund with a code is keeping up with the other devices
+  let codeShown = false;
+  let found = null; // the fund a typed code opened, while the page asks what to do with the one here
 
   const ready = () => state === "ready" && store !== null;
+  const canShare = () => Boolean(store && store.share); // true where codes work
+  const isShared = () => canShare() && Boolean(who && who.code);
   const newId = () => "l" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const tidy = (text) => text.replace(/\s+/g, " ").trim();
   const plain = (pence) => F.money(pence).replace(/[£,]/g, "");
+  const inWords = (pence) => F.money(pence).replace("\u2212", "\u2212\u2060"); // a sentence never breaks after the minus sign
   const kindOf = (name) => document.querySelector("input[name=" + name + "]:checked").value;
+  const clean = (lines) => Object.entries(lines).map(([id, line]) => F.cleanEntry(id, line)).filter(Boolean);
   const book = () => F.ledger(settings, entries, F.today());
 
   // Builds an element. Text is only ever set as text, so nothing typed can act as HTML.
@@ -147,6 +156,7 @@
       : "New here? Your own fund starts when you log in, and " + F.money(amount, { short: true }) + " goes in every " + F.DAYS[day] + ".")
       + " Initials keep everyone's money apart, but they are not a password.";
     $("login-tip").hidden = !(iPhone && !onHomeScreen && store && store.place === "browser");
+    $("login-code").hidden = !canShare();
   }
   function backToLogin() {
     scrollTo(0, 0);
@@ -178,7 +188,7 @@
   // Someone else may be looking now, so nothing typed or shown for the last person stays.
   function wipe() {
     who = null;
-    opened = false;
+    opened = codeShown = false;
     settings = F.cleanSettings(null);
     asSaved = { settings: null, lines: {} };
     entries = [];
@@ -276,7 +286,14 @@
 
   /* ---------- saving, with undo ---------- */
 
+  const NOT_ONLINE = {
+    none: "That code does not open anything. It may have been turned off. Look in Memory on your other device.",
+    offline: "That needs the internet. Check your connection and try again.",
+    full: "The online memory has had enough for today. Try again tomorrow.",
+    refused: "The online memory did not answer properly. Try again in a minute.",
+  };
   function whyNot(e) {
+    if (e && NOT_ONLINE[e.code]) return NOT_ONLINE[e.code];
     if (e && e.code === "quota_exceeded") return "That did not save: this page's storage is full.";
     if (store && store.place === "browser") return "That did not save: this browser would not store it.";
     if (e && e.code === "invalid_argument") return "That did not save: you can look at this page but not save in it.";
@@ -583,12 +600,22 @@
     home: "Everything you add is saved by itself in this home screen app. It is still here when you close it, and it opens with no internet too. Deleting the app can delete your figures.",
     browser: "Everything you add is saved by itself in this browser. It is still here when you close the page, unless the browser's data is cleared.",
     apple: "Everything you add is saved by itself in this browser. It is still here when you close the page, but the browser can clear it if you do not open the page for a week.",
+    code: "Everything you add is saved by itself, on this device and in the online memory. If this device ever loses it, your code brings it back.",
   };
   const CARRY = {
     account: "Using the home screen version too? Copy your figures here, then choose Paste figures over there.",
     iPhone: "Want this on your home screen? Add it first, then log in from the new icon. On an iPhone that one keeps its own figures, so copy these and paste them there.",
     phone: "Want this on your home screen? It opens with these same figures. Another phone or computer does not see them: copy them here and paste them there.",
     other: "Another phone or computer does not see these figures. Copy them here and paste them there.",
+    backup: "For a backup, copy your figures into a message or a note. Paste them here to get them back.",
+  };
+  const STEP = {
+    checking: "Checking for changes from your other devices…",
+    sending: "Sending your change to your other devices…",
+    same: "Up to date. What you change here shows on your other devices, and what you change there shows here.",
+    offline: "No internet just now. Your changes are saved here, and go to your other devices when you are back online.",
+    full: "The online memory has had enough for today. Your changes are saved here, and go to your other devices tomorrow.",
+    refused: "Your other devices cannot be reached just now. Your changes are saved here, and this page keeps trying.",
   };
 
   // How long a fund's History is, with the weekly money and the starting amount counted too.
@@ -600,16 +627,33 @@
   function showMemory() {
     const { initials } = who;
     const place = store ? store.place : "";
+    const shared = isShared();
+    const behind = shared && ["offline", "full", "refused"].includes(inStep);
     $("badge").textContent = $("me").textContent = initials;
-    $("badge").setAttribute("aria-label", "Logged in as " + initials + ". Go to Memory");
+    $("badge").setAttribute("aria-label", "Logged in as " + initials + (behind ? ". Not up to date with your other devices" : "") + ". Go to Memory");
+    $("badge").classList.toggle("behind", behind);
     $("me-name").textContent = "Logged in as " + initials;
     const rest = people.filter((p) => p !== initials);
     $("others").hidden = !rest.length;
     showBadges($("other-people"), rest);
-    $("place").textContent = PLACE[place !== "browser" ? place : onHomeScreen ? "home" : apple ? "apple" : place] || "";
-    $("carry-tip").textContent = CARRY[place === "account" ? place : onHomeScreen || !touch.matches ? "other" : iPhone ? "iPhone" : "phone"];
+    $("place").textContent = PLACE[place !== "browser" ? place : shared ? "code" : onHomeScreen ? "home" : apple ? "apple" : place] || "";
+    $("carry-tip").textContent = CARRY[place === "account" ? place : canShare() ? "backup" : onHomeScreen || !touch.matches ? "other" : iPhone ? "iPhone" : "phone"];
     $("paste-figures").hidden = $("first-paste").hidden = !(store && store.replace);
-    for (const id of ["log-out", "open-rename", "paste-figures", "open-forget"]) $(id).disabled = !ready() || busy;
+    $("paste-first").textContent = canShare() ? "bring your figures from another device" : "paste figures from another phone";
+    for (const id of ["log-out", "open-rename", "paste-figures", "open-forget", "make-code", "have-code", "open-stop"]) $(id).disabled = !ready() || busy;
+
+    $("devices").hidden = !canShare();
+    $("step").textContent = shared ? STEP[inStep] || "" : "Want the same figures on another phone or computer? Make a code here, then type it there once."
+      + (iPhone && !onHomeScreen ? " On an iPhone, the home screen icon counts as another device." : "");
+    $("make-code").hidden = $("have-code").hidden = shared;
+    $("open-stop").hidden = !shared;
+    $("show-code").hidden = !shared || codeShown;
+    $("plate").hidden = $("copy-code").hidden = !shared || !codeShown;
+    $("code").textContent = shared ? who.code : "";
+    $("code-aloud").textContent = shared ? "Your code: " + [...who.code.replace(/-/g, "")].join(" ") : "";
+    $("code-about").hidden = shared && !codeShown;
+    $("code-about").textContent = !shared ? "Your figures are scrambled before they leave this device, and only your code unscrambles them."
+      : "Type it once on each phone or computer you use, and keep a note of it somewhere safe. Anyone who has it can see and change your figures.";
   }
 
   $("badge").addEventListener("click", () => {
@@ -648,11 +692,123 @@
     $("rename").close();
   });
 
+  /* ---------- the same fund on other devices ---------- */
+
+  $("make-code").addEventListener("click", async () => {
+    if (!ready() || busy) return;
+    $("make-code").textContent = "Making your code…";
+    const problem = await saving(() => store.share());
+    $("make-code").textContent = "Make a code";
+    if (problem) return say(problem);
+    codeShown = true;
+    showMemory();
+    $("copy-code").focus();
+    $("live").textContent = $("code-aloud").textContent;
+  });
+  $("show-code").addEventListener("click", () => {
+    codeShown = true;
+    showMemory();
+    $("copy-code").focus();
+  });
+  $("copy-code").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(who.code);
+      say("Code copied.");
+    } catch {
+      say("This browser would not let the page copy. Type the code instead.");
+    }
+  });
+
+  $("open-stop").addEventListener("click", () => {
+    if (!ready() || busy) return;
+    $("stop-yes").textContent = "Turn it off";
+    clearProblem("stop");
+    $("stop").showModal();
+    $("stop-no").focus();
+  });
+  $("stop-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    $("stop-yes").textContent = "Turning it off…";
+    const problem = await saving(() => store.unshare());
+    $("stop-yes").textContent = "Turn it off";
+    if (problem) return void ($("stop-problem").textContent = problem);
+    codeShown = false;
+    $("stop").close();
+    showMemory();
+    say("The code is off. Your figures are still here.");
+  });
+
+  // Using a code. If this device already has a fund for those initials, and it holds something
+  // that the code's fund does not, the box asks what to do with it.
+  function openJoin() {
+    if (!canShare() || busy || !(ready() || state === "out")) return;
+    found = null;
+    $("join-code").value = "";
+    clearProblem("join");
+    showJoin();
+    $("join").showModal();
+    $("join-code").focus();
+  }
+  const tally = (all, since) => {
+    const own = F.cleanSettings(all.settings, since);
+    const { rows, balance } = F.ledger(own, clean(all.lines), F.today());
+    return linesText(own, rows) + " and " + inWords(balance);
+  };
+  function showJoin() {
+    $("join-title").textContent = found ? "Two funds for " + found.who.initials : "Use your code";
+    $("join-about").textContent = !found ? "On your other device, log in and go to Memory. Make a code there, or choose Show my code."
+      : "Your code opens one with " + tally(found, found.who.since) + ". This device already has one with " + tally(found.here, found.here.who.since)
+        + ". Put them together to keep every line, or use only your code's and delete the one here.";
+    $("join-field").hidden = Boolean(found);
+    $("join-go").textContent = busy ? "Opening…" : found ? "Put both together" : "Open my fund";
+    $("join-only").hidden = !found;
+    $("join-go").disabled = $("join-only").disabled = busy;
+  }
+  function wouldLose({ settings: theirs, lines, here, who: { since } }) {
+    if (!here) return false;
+    const there = new Set(clean(lines).map((line) => JSON.stringify(line)));
+    if (clean(here.lines).some((line) => !there.has(JSON.stringify(line)))) return true;
+    const [a, b] = [F.cleanSettings(here.settings), F.cleanSettings(theirs, since)];
+    return (a.opening !== 0 && a.opening !== b.opening) || ((a.target.price > 0 || a.target.name !== "") && JSON.stringify(a.target) !== JSON.stringify(b.target));
+  }
+  async function join(all, together) {
+    const problem = await saving(() => store.join(all, together));
+    if (problem) return void ($("join-problem").textContent = problem);
+    $("join").close();
+    scrollTo(0, 0);
+    say(who.initials + "'s fund is here, with " + inWords(book().balance) + " in it.");
+  }
+
+  for (const id of ["login-code", "have-code"]) $(id).addEventListener("click", openJoin);
+  $("join-code").addEventListener("input", () => clearProblem("join"));
+  $("join-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    if (found) return join(found, true);
+    clearProblem("join");
+    const code = window.Sync.readCode($("join-code").value);
+    if (!code) return complain($("join-code"), $("join-problem"), "That is not a whole code. It has 12 letters and no numbers. Check it against your other device.");
+    let all = null;
+    const problem = await saving(async () => { all = await store.look(code); });
+    if (!$("join").open) return; // cancelled meanwhile
+    if (problem) return complain($("join-code"), $("join-problem"), problem);
+    if (!wouldLose(all)) return join(all, false);
+    found = all;
+    showJoin();
+    $("join-go").focus();
+  });
+  $("join-only").addEventListener("click", () => { if (found && !busy) join(found, false); });
+  $("join").addEventListener("close", () => { found = null; });
+
+  /* ---------- a copy of the figures ---------- */
+
   // One box for both jobs: showing a copy the browser would not take, and pasting one in.
   function openCarry(copy) {
     $("carry-title").textContent = copy ? "Copy your figures" : "Paste figures";
     $("carry-about").textContent = copy ? "This browser would not copy them for you. Select all of this and copy it."
-      : "On the other phone or browser, go to Memory and choose Copy my figures. Then paste them here.";
+      : canShare() ? "Find the copy you kept, and paste all of it here."
+        : "On the other phone or browser, go to Memory and choose Copy my figures. Then paste them here.";
     $("carry-text").value = copy || "";
     $("carry-text").readOnly = Boolean(copy);
     $("carry-use").hidden = Boolean(copy);
@@ -677,8 +833,8 @@
     const here = book();
     const replaces = asSaved.settings !== null || here.rows.length > 0;
     $("carry-found").textContent = (pasted.initials || "Someone") + "'s figures" + (pasted.made ? " from " + F.longDate(pasted.made) : "") + ": "
-      + linesText(pasted.settings, there.rows) + ", " + F.money(there.balance) + " in the fund."
-      + (replaces ? " They take the place of what " + who.initials + " has here now: " + linesText(settings, here.rows) + ", " + F.money(here.balance) + "." : "");
+      + linesText(pasted.settings, there.rows) + ", " + inWords(there.balance) + " in the fund."
+      + (replaces ? " They take the place of what " + who.initials + " has here now: " + linesText(settings, here.rows) + ", " + inWords(here.balance) + "." : "");
     if (replaces) $("carry-use").textContent = "Replace with these figures";
   }
 
@@ -686,14 +842,16 @@
     const copy = F.makeCopy({ initials: who.initials, settings, entries }, F.today());
     try {
       await navigator.clipboard.writeText(copy);
-      say("Copied. Now open the other one, log in, and choose Paste figures.");
+      say(canShare() ? "Copied. Now paste it into a message or a note." : "Copied. Now open the other one, log in, and choose Paste figures.");
     } catch {
       openCarry(copy);
     }
   });
-  for (const id of ["paste-figures", "paste-first"]) {
-    $(id).addEventListener("click", () => { if (ready() && !busy) openCarry(null); });
-  }
+  $("paste-figures").addEventListener("click", () => { if (ready() && !busy) openCarry(null); });
+  $("paste-first").addEventListener("click", () => {
+    if (canShare()) openJoin();
+    else if (ready() && !busy) openCarry(null);
+  });
   $("carry-text").addEventListener("input", readPasted);
   $("carry-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -711,29 +869,36 @@
     if (!ready() || busy) return;
     $("forget-title").textContent = "Delete " + who.initials + "'s fund?";
     const { rows, balance } = book();
-    $("forget-about").textContent = !rows.length && !settings.opening ? "There is nothing in it yet."
-      : linesText(settings, rows) + " and " + F.money(balance) + " go for good. If you might want them back, copy your figures first.";
-    $("forget-yes").textContent = "Delete it";
+    const shared = isShared();
+    const all = linesText(settings, rows) + " and " + inWords(balance);
+    $("forget-about").textContent = shared ? "Everywhere means " + all + " go for good, on each device that uses your code. If you only take it off this one, your code brings it back: " + who.code + "."
+      : !rows.length && !settings.opening ? "There is nothing in it yet." : all + " go for good. If you might want them back, copy your figures first.";
+    $("forget-here").hidden = !shared;
+    $("forget-yes").textContent = shared ? "Delete it everywhere" : "Delete it";
     clearProblem("forget");
     $("forget").showModal();
     $("forget-no").focus();
   });
-  $("forget-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (busy) return;
+  async function forget(everywhere) {
     const { initials } = who;
-    $("forget-yes").textContent = "Deleting…";
-    const problem = await saving(() => store.forget());
+    const label = $("forget-yes").textContent;
+    if (everywhere) $("forget-yes").textContent = "Deleting…";
+    const problem = await saving(() => store.forget(everywhere && isShared()));
     if (problem) {
-      $("forget-yes").textContent = "Delete it";
+      $("forget-yes").textContent = label;
       return void ($("forget-problem").textContent = problem);
     }
     backToLogin();
-    say(initials + "'s fund is deleted.");
+    say(everywhere ? initials + "'s fund is deleted." : initials + "'s fund is off this device. The code brings it back.");
+  }
+  $("forget-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!busy) forget(true);
   });
+  $("forget-here").addEventListener("click", () => { if (!busy) forget(false); });
 
   for (const button of document.querySelectorAll("[data-close]")) button.addEventListener("click", () => $(button.dataset.close).close());
-  for (const id of ["edit", "settings", "rename", "carry", "forget"]) {
+  for (const id of ["edit", "settings", "rename", "carry", "join", "stop", "forget"]) {
     // A press that starts and ends outside the box closes it.
     let outside = false;
     $(id).addEventListener("pointerdown", (e) => { outside = e.target === $(id); });
@@ -757,6 +922,7 @@
     $("status").hidden = !STATUS[state];
     $("status").textContent = STATUS[state] || "";
     $("login").hidden = !out;
+    if ($("join").open) showJoin();
     $("entry").hidden = $("lower").hidden = $("open-settings").hidden = out;
     $("badge").hidden = $("memory").hidden = !who;
     if (out) {
@@ -813,7 +979,7 @@
         opened = true;
         settings = F.cleanSettings(all.settings, who.since);
         asSaved = { settings: all.settings, lines: all.lines };
-        entries = Object.entries(all.lines).map(([id, line]) => F.cleanEntry(id, line)).filter(Boolean);
+        entries = clean(all.lines);
         render();
       },
       onState(name) {
@@ -822,8 +988,15 @@
         if (who && (name === "out" || name === "opening")) wipe();
         render();
       },
-    }).then((found) => {
-      store = found;
+      onStep(name, initials) {
+        if (name === "off") return say(initials + "'s code was turned off on another device. The figures are still here.");
+        if (name === "gone") return say(initials + "'s fund was deleted on another device.");
+        if (inStep === name) return;
+        inStep = name;
+        if (opened) showMemory();
+      },
+    }).then((picked) => {
+      store = picked;
       render();
     });
   }
